@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Image Drive</title>
+<style>
+  /* Global Styles */
+  body {
+    background: #111;
+    color: #fff;
+    font-family: Arial, sans-serif;
+    margin: 0;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  h1 {
+    margin-bottom: 20px;
+    text-align: center;
+  }
+
+  .card {
+    background: #222;
+    padding: 15px;
+    border-radius: 8px;
+    margin: 10px;
+    width: 100%;
+    max-width: 600px;
+    box-sizing: border-box;
+  }
+
+  input, button {
+    margin: 5px 0;
+    padding: 8px;
+    width: 100%;
+    border-radius: 4px;
+    border: none;
+    box-sizing: border-box;
+  }
+
+  button {
+    cursor: pointer;
+    background: #444;
+    color: #fff;
+    font-weight: bold;
+  }
+
+  button:hover {
+    background: #555;
+  }
+
+  img {
+    width: 100%;
+    height: auto;
+    border-radius: 6px;
+    margin: 5px 0;
+  }
+
+  hr {
+    border: 0.5px solid #555;
+    margin: 10px 0;
+  }
+
+  #gallery, #searchResult {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  #gallery div, #searchResult div {
+    margin: 5px;
+    flex: 1 1 45%; /* responsive: 2 per row on medium screens */
+    max-width: 300px;
+    background: #333;
+    padding: 10px;
+    border-radius: 8px;
+    box-sizing: border-box;
+  }
+
+  #gallery button, #searchResult button {
+    margin-top: 5px;
+    width: 100%;
+  }
+
+  @media (max-width: 768px) {
+    #gallery div, #searchResult div {
+      flex: 1 1 90%; /* full width on small screens */
+      max-width: 100%;
+    }
+  }
+
+</style>
+</head>
+<body>
+
+<h1>Smart Image Drive</h1>
+
+<!-- Upload Card -->
+<div class="card">
+  <h3>Upload Image</h3>
+
+  <p>Upload from Device</p>
+  <input type="file" id="uploadFile">
+  <button onclick="uploadImage()">Upload File</button>
+  <hr>
+
+  <p>Upload from Drive Link</p>
+  <input type="text" id="driveLink" placeholder="Paste image link here">
+  <button onclick="uploadFromLink()">Upload from Link</button>
+</div>
+
+<!-- Search Card -->
+<div class="card">
+  <h3>Search Image</h3>
+  <input type="file" id="searchFile">
+  <button onclick="searchImage()">Search</button>
+  <div id="searchResult"></div>
+</div>
+
+<!-- Gallery Card -->
+<div class="card">
+  <h3>Uploaded Images</h3>
+  <div id="gallery"></div>
+</div>
+
+<script>
+const API = "http://127.0.0.1:5000";
+
+// ---------------- Load Gallery ----------------
+async function loadImages() {
+  try {
+    const res = await fetch(`${API}/images`);
+    const images = await res.json();
+    const gallery = document.getElementById("gallery");
+    gallery.innerHTML = "";
+    images.forEach(img => {
+      gallery.appendChild(createImageDiv(img));
+    });
+  } catch(e){ console.error(e); }
+}
+loadImages();
+
+// ---------------- Create Image Card with Download ----------------
+function createImageDiv(img) {
+  const div = document.createElement("div");
+  div.innerHTML = `
+    <img src="data:image/jpeg;base64,${img.image_base64}" alt="${img.name}">
+    <p>${img.name}<br>${img.time}</p>
+    <button onclick="downloadImage('${img.name}', '${img.image_base64}')">Download</button>
+  `;
+  return div;
+}
+
+// ---------------- Download Function ----------------
+function downloadImage(filename, base64Data) {
+  const link = document.createElement("a");
+  link.href = `data:image/jpeg;base64,${base64Data}`;
+  link.download = filename;
+  link.click();
+}
+
+// ---------------- Upload Device ----------------
+async function uploadImage() {
+  const file = document.getElementById("uploadFile").files[0];
+  if(!file){ alert("Select file"); return; }
+
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const res = await fetch(`${API}/upload`, { method:"POST", body: formData });
+    const data = await res.json();
+    if(res.status !== 200){ alert(data.error || "Upload failed"); return; }
+
+    const gallery = document.getElementById("gallery");
+    gallery.prepend(createImageDiv(data));
+    document.getElementById("uploadFile").value = "";
+  } catch(e){ console.error(e); alert("Error uploading file"); }
+}
+
+// ---------------- Upload Drive Link ----------------
+async function uploadFromLink() {
+  const link = document.getElementById("driveLink").value.trim();
+  if(!link){ alert("Paste image link"); return; }
+
+  try {
+    const res = await fetch(`${API}/upload-link`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ link })
+    });
+
+    const data = await res.json();
+    if(res.status !== 200){ alert(data.error || "Upload failed"); return; }
+    if(!data.image_base64){ alert("Image could not be processed"); return; }
+
+    const gallery = document.getElementById("gallery");
+    gallery.prepend(createImageDiv(data));
+    document.getElementById("driveLink").value = "";
+  } catch(e){ console.error(e); alert("Error uploading image"); }
+}
+
+// ---------------- Search Image ----------------
+async function searchImage() {
+  const file = document.getElementById("searchFile").files[0];
+  if(!file){ alert("Select file"); return; }
+
+  const formData = new FormData();
+  formData.append("file", file);
+
+  try {
+    const res = await fetch(`${API}/search`, { method:"POST", body: formData });
+    const results = await res.json();
+
+    const searchDiv = document.getElementById("searchResult");
+    searchDiv.innerHTML = "";
+
+    if(results.length === 0){
+      searchDiv.innerHTML = "<p>Image not found</p>";
+    } else {
+      results.forEach(img => {
+        searchDiv.appendChild(createImageDiv(img));
+      });
+    }
+  } catch(e){ console.error(e); alert("Error searching image"); }
+}
+</script>
+
+</body>
+</html>
